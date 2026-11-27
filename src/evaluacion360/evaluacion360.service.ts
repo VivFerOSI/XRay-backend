@@ -9,7 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { LessThanOrEqual, Repository } from 'typeorm';
 import { randomBytes } from 'node:crypto';
-import { Evaluacion360, Evaluador360 } from './evaluacion360.entity';
+import { Evaluacion360, Evaluador360, type OrigenRonda } from './evaluacion360.entity';
 import { StressTestSubmission } from '../stress-test/stress-test.entity';
 import { AssessmentsService } from '../stress-test/assessments.service';
 import { allQuestions, listoPara360 } from '../stress-test/types';
@@ -57,6 +57,7 @@ export class Evaluacion360Service {
   async invitar(
     submissionId: string,
     invitados: { nombre: string; email: string; vinculo?: string }[],
+    origen: OrigenRonda = 'persona',
   ) {
     const submission = await this.submissions.findOne({
       where: { id: submissionId },
@@ -132,6 +133,7 @@ export class Evaluacion360Service {
         assessmentKey: submission.assessmentKey,
         venceEl,
         estado: 'abierta',
+        origen,
         evaluadores: invitados.map((i) =>
           this.evaluadores.create({
             nombre: i.nombre.trim(),
@@ -159,6 +161,9 @@ export class Evaluacion360Service {
           titulo: assessment.title,
           url: `${this.publicUrl}/evaluacion/${ev.token}`,
           venceEl,
+          origen,
+          preguntas: allQuestions(assessment).length,
+          textos: assessment.correoInvitacion360,
         }),
       ),
     );

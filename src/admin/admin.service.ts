@@ -12,7 +12,7 @@ import { In, Repository } from 'typeorm';
 import { StressTestSubmission } from '../stress-test/stress-test.entity';
 import { AssessmentsService } from '../stress-test/assessments.service';
 import { computeResult } from '../stress-test/scoring';
-import { listoPara360 } from '../stress-test/types';
+import { allQuestions, listoPara360 } from '../stress-test/types';
 import { renderInvitacion360 } from '../email/templates/evaluacion360.template';
 import { Evaluacion360 } from '../evaluacion360/evaluacion360.entity';
 import { Evaluacion360Service } from '../evaluacion360/evaluacion360.service';
@@ -357,7 +357,9 @@ export class AdminService {
     submissionId: string,
     evaluadores: { nombre: string; email: string; vinculo?: string }[],
   ) {
-    return this.evaluacion360.invitar(submissionId, evaluadores);
+    // 'empresa': la lista la arma quien coordina, no la persona evaluada, y
+    // el correo a cada evaluador tiene que decir eso y no lo contrario.
+    return this.evaluacion360.invitar(submissionId, evaluadores, 'empresa');
   }
 
   /**
@@ -494,6 +496,16 @@ export class AdminService {
     const vence = new Date();
     vence.setDate(vence.getDate() + (a.dias360 ?? 7));
 
+    const ejemplo = {
+      nombreEvaluador: 'María González',
+      nombreEvaluado: 'Juan Pérez',
+      titulo: a.title,
+      url: `${this.config.get<string>('PUBLIC_APP_URL') ?? ''}/evaluacion/ejemplo`,
+      venceEl: vence,
+      preguntas: allQuestions(a).length,
+      textos: a.correoInvitacion360,
+    };
+
     return {
       key: a.key,
       titulo: a.title,
@@ -516,13 +528,19 @@ export class AdminService {
           original: q.text,
         })),
       })),
+      // Las dos versiones del correo, porque son dos textos distintos y hay
+      // que poder revisar los dos: el que recibe quien evalúa cuando la ronda
+      // la abre la propia persona, y el que recibe cuando la organiza la
+      // empresa desde el panel.
       correoInvitacion: renderInvitacion360({
-        nombreEvaluador: 'María González',
-        nombreEvaluado: 'Juan Pérez',
-        titulo: a.title,
-        url: `${this.config.get<string>('PUBLIC_APP_URL') ?? ''}/evaluacion/ejemplo`,
-        venceEl: vence,
+        ...ejemplo,
+        origen: 'persona',
       }),
+      correoInvitacionEmpresa: renderInvitacion360({
+        ...ejemplo,
+        origen: 'empresa',
+      }),
+      textosCorreo: a.correoInvitacion360 ?? null,
     };
   }
 

@@ -107,6 +107,39 @@ export interface Invitacion360Textos {
   texto?: string;
 }
 
+/** Quién armó la ronda de 360°. */
+export type OrigenRonda = 'persona' | 'empresa';
+
+/** Lo que se le dice a quien recibe la invitación a evaluar. */
+export interface TextoInvitacion {
+  /** Asunto del correo. */
+  asunto?: string;
+  /** Primer párrafo: quién convoca y para qué. */
+  presentacion?: string;
+  /** Segundo párrafo: qué protege a quien responde. */
+  anonimato?: string;
+}
+
+/**
+ * Qué dice el correo que recibe quien va a evaluar a otra persona.
+ *
+ * Hay dos versiones porque cambia quién convoca, y eso cambia lo que teme
+ * quien lo recibe. Si la ronda la inicia la propia persona evaluada, decir
+ * que te eligió es un gesto de confianza y conviene nombrarlo. Si la organiza
+ * la empresa, ese mismo texto hace daño: quien responde cree que lo eligió su
+ * jefe, y de ahí salen las dos reacciones que arruinan un 360° — "va a darse
+ * cuenta de que fui yo" y "tengo que contestar lo que quiere leer".
+ *
+ * En los textos se puede escribir {evaluado} por el nombre de la persona
+ * evaluada y {cuestionario} por el título del diagnóstico.
+ */
+export interface CorreoInvitacion360 {
+  /** Cuando la ronda la inicia la persona evaluada desde su informe. */
+  porPersona?: TextoInvitacion;
+  /** Cuando la organiza la empresa desde el panel. */
+  porEmpresa?: TextoInvitacion;
+}
+
 /**
  * El cierre del informe: la invitación a conversar.
  *
@@ -271,6 +304,13 @@ export interface Assessment {
    * sin agrupar y un promedio único.
    */
   vinculos360?: Vinculo360[];
+  /**
+   * Qué dice el correo que recibe quien va a evaluar.
+   *
+   * Opcional: sin esto se usan los textos por defecto, distintos según haya
+   * armado la ronda la persona evaluada o la empresa.
+   */
+  correoInvitacion360?: CorreoInvitacion360;
   /**
    * A dónde se manda el informe comparativo cuando se cierra la ronda.
    *

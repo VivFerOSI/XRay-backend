@@ -1,5 +1,10 @@
 import { escapeHtml } from '../escape-html';
 import type { Comparativo360 } from '../../evaluacion360/comparativo';
+import type {
+  CorreoInvitacion360,
+  OrigenRonda,
+  TextoInvitacion,
+} from '../../stress-test/types';
 
 const NAVY = '#0F1E3C';
 const GOLD = '#C8922A';
@@ -43,26 +48,123 @@ const fecha = (d: Date) =>
     timeZone: 'America/Argentina/Buenos_Aires',
   });
 
+/**
+ * Lo que se dice en cada caso, cuando el cuestionario no trae textos propios.
+ *
+ * Son dos redacciones y no una con el nombre cambiado. Si la ronda la inicia
+ * la persona evaluada, haber sido elegido es cierto y conviene nombrarlo: es
+ * lo que hace que alguien se tome diez minutos. Si la organiza la empresa,
+ * repetir que "te eligió" es falso y además induce las dos reacciones que
+ * dejan un 360° sin información —callarse por miedo a ser reconocido, o
+ * contestar lo que se supone que el jefe quiere leer—. Por eso ahí se aclara
+ * quién armó la lista, y el anonimato se promete nombrando a la persona
+ * evaluada: lo que se teme no es que lo lea cualquiera, es que lo lea ella.
+ */
+const POR_DEFECTO: Record<OrigenRonda, Required<TextoInvitacion>> = {
+  persona: {
+    asunto: '{evaluado} te invitó a aportar tu mirada',
+    presentacion:
+      '{evaluado} está haciendo un diagnóstico de su liderazgo y te eligió para aportar tu mirada.',
+    anonimato:
+      'Tus respuestas son anónimas: se promedian con las de las otras personas invitadas, así que nadie va a saber qué respondiste vos.',
+  },
+  empresa: {
+    asunto: 'Tu mirada para una evaluación',
+    presentacion:
+      'Se está haciendo un diagnóstico sobre la manera de trabajar de {evaluado}, y tu mirada es una de las que lo componen. La lista de quienes responden la armó quien coordina el proceso, no {evaluado}.',
+    anonimato:
+      'Tus respuestas son anónimas: el informe muestra el promedio del grupo y nunca una respuesta individual, así que {evaluado} no puede saber qué contestaste vos.',
+  },
+};
+
+/** Los textos que corresponden, con lo cargado en el cuestionario si lo hay. */
+function resolverTextos(
+  origen: OrigenRonda,
+  textos?: CorreoInvitacion360,
+): Required<TextoInvitacion> {
+  const base = POR_DEFECTO[origen] ?? POR_DEFECTO.persona;
+  const propio = origen === 'empresa' ? textos?.porEmpresa : textos?.porPersona;
+  return {
+    asunto: propio?.asunto?.trim() || base.asunto,
+    presentacion: propio?.presentacion?.trim() || base.presentacion,
+    anonimato: propio?.anonimato?.trim() || base.anonimato,
+  };
+}
+
+/**
+ * Reemplaza {evaluado} y {cuestionario}, destacando el valor.
+ *
+ * Se escapa primero la plantilla y después se insertan los valores ya
+ * escapados: así ni el texto que se carga en el panel ni el nombre de una
+ * persona pueden meter etiquetas en el correo.
+ */
+function interpolar(plantilla: string, valores: Record<string, string>): string {
+  let salida = escapeHtml(plantilla);
+  for (const [clave, valor] of Object.entries(valores)) {
+    salida = salida
+      .split(`{${clave}}`)
+      .join(`<strong style="color:${NAVY};">${escapeHtml(valor)}</strong>`);
+  }
+  return salida;
+}
+
+/** Lo mismo en texto plano, para el asunto. */
+function interpolarPlano(plantilla: string, valores: Record<string, string>): string {
+  let salida = plantilla;
+  for (const [clave, valor] of Object.entries(valores)) {
+    salida = salida.split(`{${clave}}`).join(valor);
+  }
+  return salida;
+}
+
 export interface InvitacionData {
   nombreEvaluador: string;
   nombreEvaluado: string;
   titulo: string;
   url: string;
   venceEl: Date;
+  /** Quién armó la ronda. Sin esto se asume la propia persona evaluada. */
+  origen?: OrigenRonda;
+  /**
+   * Cuántas afirmaciones tiene el formulario.
+   *
+   * Antes el correo decía "25 afirmaciones" fijo, que era cierto para los
+   * tres cuestionarios de entonces. Ahora que se pueden crear cuestionarios
+   * de cualquier tamaño el número tiene que salir del formulario real:
+   * prometer 25 y mostrar 40 es la forma más rápida de que alguien lo
+   * abandone por la mitad.
+   */
+  preguntas?: number;
+  /** Textos propios del cuestionario, si se cargaron. */
+  textos?: CorreoInvitacion360;
+}
+
+/** El asunto del correo de invitación, ya resuelto. */
+export function asuntoInvitacion360(d: InvitacionData): string {
+  const t = resolverTextos(d.origen ?? 'persona', d.textos);
+  return interpolarPlano(t.asunto, {
+    evaluado: d.nombreEvaluado,
+    cuestionario: d.titulo,
+  });
 }
 
 export function renderInvitacion360(d: InvitacionData): string {
+  const t = resolverTextos(d.origen ?? 'persona', d.textos);
+  const valores = { evaluado: d.nombreEvaluado, cuestionario: d.titulo };
+  // Unos 25 segundos por afirmación, que es la cuenta que daba el texto fijo.
+  const minutos = d.preguntas ? Math.max(3, Math.round(d.preguntas * 0.4)) : 0;
+  const cuanto = d.preguntas
+    ? `Son ${d.preguntas} afirmaciones sobre su manera de trabajar y toma unos ${minutos} minutos. `
+    : '';
+
   return marco(
     `<tr><td style="background-color:#FFFFFF;padding:30px 32px 10px 32px;font-family:Arial,Helvetica,sans-serif;">
       <p style="margin:0 0 14px 0;font-size:16px;color:${NAVY};">Hola ${escapeHtml(d.nombreEvaluador)},</p>
       <p style="margin:0 0 14px 0;font-size:14px;line-height:22px;color:#4B5563;">
-        <strong style="color:${NAVY};">${escapeHtml(d.nombreEvaluado)}</strong> está haciendo un diagnóstico
-        de su liderazgo y te eligió para aportar tu mirada.
+        ${interpolar(t.presentacion, valores)}
       </p>
       <p style="margin:0 0 14px 0;font-size:14px;line-height:22px;color:#4B5563;">
-        Son 25 afirmaciones sobre su manera de trabajar y toma unos 10 minutos.
-        <strong style="color:${NAVY};">Tus respuestas son anónimas</strong>: se promedian con las de las otras
-        personas invitadas, así que nadie va a saber qué respondiste vos.
+        ${cuanto}${interpolar(t.anonimato, valores)}
       </p>
       <p style="margin:0;font-size:14px;line-height:22px;color:#4B5563;">
         Tenés tiempo hasta el <strong style="color:${NAVY};">${fecha(d.venceEl)}</strong>.

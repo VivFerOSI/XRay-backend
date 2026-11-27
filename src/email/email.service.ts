@@ -15,6 +15,7 @@ import {
 } from './templates/stress-test.text';
 import {
   renderComparativo360,
+  asuntoInvitacion360,
   renderInvitacion360,
   renderRecordatorio360,
   renderSin360,
@@ -194,7 +195,9 @@ export class EmailService {
   async sendInvitacion360(data: InvitacionData & { to: string }): Promise<boolean> {
     return this.send({
       to: data.to,
-      subject: `${data.nombreEvaluado} te invitó a aportar tu mirada`,
+      // El asunto también cambia según quién convoca: en una evaluación que
+      // organiza la empresa, "te invitó" nombra a quien no invitó a nadie.
+      subject: asuntoInvitacion360(data),
       html: renderInvitacion360(data),
     });
   }

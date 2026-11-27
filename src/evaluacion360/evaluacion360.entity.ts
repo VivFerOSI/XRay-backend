@@ -12,6 +12,9 @@ import { StressTestSubmission } from '../stress-test/stress-test.entity';
 
 export type EstadoRonda = 'abierta' | 'cerrada';
 
+/** Quién armó la ronda. Lo define `OrigenRonda` en los tipos del motor. */
+export type OrigenRonda = 'persona' | 'empresa';
+
 /**
  * Una ronda de evaluación 360°: la autoevaluación de una persona más las
  * respuestas de quienes invitó.
@@ -48,6 +51,18 @@ export class Evaluacion360 {
   @Column({ type: 'varchar', default: 'abierta' })
   @Index()
   estado: EstadoRonda;
+
+  /**
+   * Quién armó la ronda: la persona evaluada desde su informe, o la empresa
+   * desde el panel.
+   *
+   * No es un dato administrativo, cambia lo que se le escribe a quien evalúa.
+   * Decirle "te eligió tu jefe" cuando la lista la armó la organización
+   * induce las dos respuestas que vacían un 360°: callarse por miedo a ser
+   * identificado, o contestar lo que se supone que el otro quiere leer.
+   */
+  @Column({ type: 'varchar', default: 'persona' })
+  origen: OrigenRonda;
 
   /** Cuándo se envió el informe comparativo al evaluado. */
   @Column({ type: 'timestamp', nullable: true })
