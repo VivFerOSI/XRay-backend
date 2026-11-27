@@ -25,9 +25,17 @@ export class StressTestService {
     private readonly assessments: AssessmentsService,
   ) {}
 
-  /** Contenido para armar el formulario (sin puntajes ni textos de devolución). */
-  async getContent(key?: string) {
+  /**
+   * Contenido para armar el formulario (sin puntajes ni textos de devolución).
+   *
+   * En la segunda vuelta (`seguimiento`) el cuestionario es el mismo, pero se
+   * suman las preguntas retrospectivas —una por pilar— y cambian las preguntas
+   * abiertas. Por eso se decide acá y no en el frontend: el servidor también
+   * valida el envío contra lo que corresponda.
+   */
+  async getContent(key?: string, seguimiento = false) {
     const a = await this.assessments.obtener(key);
+    const enSeguimiento = seguimiento && !!a.seguimiento?.activo;
     return {
       key: a.key,
       title: a.title,
@@ -51,6 +59,26 @@ export class StressTestService {
         question: a.norteQuestion,
         options: a.norteOptions.map((o) => ({ key: o.key, label: o.label })),
       },
+      // Las abiertas de la segunda vuelta reemplazan a las de la primera:
+      // "¿Qué cambió?" en lugar de la pregunta inicial.
+      preguntasAbiertas: enSeguimiento
+        ? (a.seguimiento?.preguntasAbiertas ?? [])
+        : (a.preguntasAbiertas ?? []),
+      seguimiento: enSeguimiento
+        ? {
+            intro: a.seguimiento?.intro ?? '',
+            escala: a.seguimiento?.escala ?? [],
+            // La pregunta es la misma para todos los pilares, con el nombre
+            // del pilar adentro.
+            preguntas: a.pilares.map((p) => ({
+              pilarKey: p.key,
+              texto: (
+                a.seguimiento?.preguntaPorPilar ??
+                'Comparado con la medición anterior, en {pilar} hoy está…'
+              ).replace('{pilar}', p.name),
+            })),
+          }
+        : null,
     };
   }
 
@@ -73,7 +101,11 @@ export class StressTestService {
     for (const [key, value] of Object.entries(submission.answers)) {
       answers[Number(key)] = value;
     }
-    const assessment = await this.assessments.obtener(submission.assessmentKey);
+    // Para lectura: el enlace del correo tiene que seguir funcionando aunque
+    // el cuestionario ya no se ofrezca.
+    const assessment = await this.assessments.obtenerParaLectura(
+      submission.assessmentKey,
+    );
 
     return {
       id: submission.id,
@@ -94,11 +126,16 @@ export class StressTestService {
         'Se requiere el consentimiento para el tratamiento de los datos de contacto.',
       );
     }
-    // Cada cuestionario decide qué datos de organización son obligatorios.
+    // Cada cuestionario decide qué datos previos pide y cuáles son
+    // obligatorios. Los campos agregados desde el panel llegan en `datosExtra`,
+    // así que se busca en los dos lugares.
     const valores = dto as unknown as Record<string, unknown>;
+    const extra = dto.datosExtra ?? {};
+    const valorDe = (key: string) =>
+      String(valores[key] ?? extra[key] ?? '').trim();
     const faltantes = assessment.orgFields
       .filter((f) => !f.optional)
-      .filter((f) => !String(valores[f.key] ?? '').trim())
+      .filter((f) => !valorDe(f.key))
       .map((f) => f.label);
     if (faltantes.length > 0) {
       throw new BadRequestException(
@@ -133,14 +170,77 @@ export class StressTestService {
       );
     }
 
+    // ── Preguntas de texto libre ──
+    const enSeguimiento = !!dto.esSeguimiento && !!assessment.seguimiento?.activo;
+    const abiertasDef = enSeguimiento
+      ? (assessment.seguimiento?.preguntasAbiertas ?? [])
+      : (assessment.preguntasAbiertas ?? []);
+    const abiertasEnviadas = dto.respuestasAbiertas ?? {};
+    const faltanAbiertas = abiertasDef
+      .filter((q) => q.obligatoria)
+      .filter((q) => !String(abiertasEnviadas[q.key] ?? '').trim())
+      .map((q) => q.texto);
+    if (faltanAbiertas.length > 0) {
+      throw new BadRequestException(
+        `Faltan responder: ${faltanAbiertas.join(', ')}.`,
+      );
+    }
+    // Sólo se guarda lo que este cuestionario pregunta: una clave suelta en el
+    // pedido no termina almacenada.
+    const respuestasAbiertas: Record<string, string> = {};
+    for (const q of abiertasDef) {
+      const v = String(abiertasEnviadas[q.key] ?? '').trim();
+      if (v) respuestasAbiertas[q.key] = v.slice(0, 4000);
+    }
+
+    // ── Preguntas retrospectivas (sólo en la segunda vuelta) ──
+    const retrospectivas: Record<string, number> = {};
+    if (enSeguimiento) {
+      const enviadas = dto.retrospectivas ?? {};
+      const puntos = assessment.seguimiento?.escala?.length ?? 5;
+      const faltan: string[] = [];
+      for (const p of assessment.pilares) {
+        const v = Number(enviadas[p.key]);
+        if (!Number.isInteger(v) || v < 1 || v > puntos) {
+          faltan.push(p.name);
+          continue;
+        }
+        retrospectivas[p.key] = v;
+      }
+      if (faltan.length > 0) {
+        throw new BadRequestException(
+          `Falta indicar cuánto cambió: ${faltan.join(', ')}.`,
+        );
+      }
+    }
+
     const result = computeResult(assessment, answers, dto.norte);
+
+    // Los campos sin columna propia se guardan juntos, y sólo los que este
+    // cuestionario realmente pide: así una clave suelta en el pedido no
+    // termina almacenada.
+    const COLUMNAS_PROPIAS = new Set([
+      'nombreEmprendimiento',
+      'sector',
+      'antiguedad',
+      'tamanoEquipo',
+    ]);
+    const datosExtra: Record<string, string> = {};
+    for (const f of assessment.orgFields) {
+      if (COLUMNAS_PROPIAS.has(f.key)) continue;
+      const valor = valorDe(f.key);
+      if (valor) datosExtra[f.key] = valor;
+    }
 
     const submission = this.repo.create({
       assessmentKey: assessment.key,
-      nombreEmprendimiento: dto.nombreEmprendimiento,
-      sector: dto.sector,
-      antiguedad: dto.antiguedad,
-      tamanoEquipo: dto.tamanoEquipo,
+      // Un cuestionario puede no preguntar alguno de los cuatro originales:
+      // la columna es NOT NULL, así que se guarda vacío en lugar de null.
+      nombreEmprendimiento: dto.nombreEmprendimiento ?? '',
+      sector: dto.sector ?? '',
+      antiguedad: dto.antiguedad ?? '',
+      tamanoEquipo: dto.tamanoEquipo ?? '',
+      datosExtra,
       nombreContacto: dto.nombreContacto,
       email: dto.email,
       telefono: dto.telefono ?? null,
@@ -149,6 +249,9 @@ export class StressTestService {
       answers: Object.fromEntries(
         Object.entries(answers).map(([k, v]) => [String(k), v]),
       ),
+      respuestasAbiertas,
+      retrospectivas,
+      esSeguimiento: enSeguimiento,
       pilarScores: Object.fromEntries(
         result.pilares.map((p) => [p.key, p.score]),
       ),

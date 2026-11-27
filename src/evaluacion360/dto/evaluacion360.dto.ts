@@ -6,6 +6,7 @@ import {
   IsEmail,
   IsInt,
   IsNotEmpty,
+  IsOptional,
   IsString,
   Max,
   MaxLength,
@@ -22,13 +23,23 @@ export class EvaluadorInput {
   @IsEmail()
   @MaxLength(120)
   email: string;
+
+  /**
+   * Grupo al que pertenece respecto de la persona evaluada. Obligatorio sólo
+   * en los cuestionarios que definen vínculos; eso lo valida el servicio,
+   * que es el que conoce la definición.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  vinculo?: string;
 }
 
 export class InvitarDto {
   @IsArray()
   @ArrayMinSize(1)
   // El tope real lo define el cuestionario; acá sólo se corta un abuso obvio.
-  @ArrayMaxSize(10)
+  @ArrayMaxSize(20)
   @ValidateNested({ each: true })
   @Type(() => EvaluadorInput)
   evaluadores: EvaluadorInput[];

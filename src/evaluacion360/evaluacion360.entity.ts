@@ -80,6 +80,16 @@ export class Evaluador360 {
   email: string;
 
   /**
+   * Grupo al que pertenece esta persona (`jefatura`, `pares`, `equipo`…),
+   * según los vínculos que defina el cuestionario.
+   *
+   * Vacío en las rondas anteriores a los vínculos y en los cuestionarios que
+   * no los usan: ahí todos los evaluadores cuentan en un único promedio.
+   */
+  @Column({ type: 'varchar', nullable: true })
+  vinculo: string | null;
+
+  /**
    * Credencial del enlace que recibe por correo. Es un valor aleatorio largo,
    * no un uuid: identifica y autoriza a la vez, así que no debe ser adivinable
    * ni derivarse de nada.

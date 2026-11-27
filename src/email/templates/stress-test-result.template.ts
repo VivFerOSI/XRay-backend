@@ -1,5 +1,6 @@
 import type { StressResult } from '../../stress-test/scoring';
 import { escapeHtml } from '../escape-html';
+import { colorNivel } from '../../stress-test/colores';
 
 export interface StressTestResultEmailData {
   /** Email de quien completó el test. */
@@ -20,20 +21,18 @@ const WHATSAPP = 'https://wa.me/5491176766932';
  * Color del semáforo por puntaje de pilar (5-25). Mismos cortes que
  * `bandColor` en el frontend, para que el mail y la pantalla coincidan.
  */
-function bandColor(score: number): string {
-  if (score >= 21) return '#10B981';
-  if (score >= 16) return '#84CC16';
-  if (score >= 11) return '#F59E0B';
-  return '#F43F5E';
+/** Color del semáforo de un pilar. La paleta vive en `stress-test/colores`. */
+function bandColor(p: { nivel: number }): string {
+  return colorNivel(p.nivel);
 }
 
 /**
  * Barra de progreso con tablas anidadas: los clientes de correo (Outlook)
  * no renderizan divs con ancho porcentual de forma confiable.
  */
-function bar(score: number, max: number): string {
-  const pct = Math.round((score / max) * 100);
-  const color = bandColor(score);
+function bar(p: { score: number; nivel: number }, max: number): string {
+  const pct = Math.round((p.score / max) * 100);
+  const color = bandColor(p);
   const filled = `<td width="${pct}%" height="10" style="background-color:${color};border-radius:5px;font-size:0;line-height:0;">&nbsp;</td>`;
   const rest =
     pct >= 100
@@ -48,12 +47,28 @@ export function renderStressTestResultEmail(
 ): string {
   const r = d.result;
   // Todos los pilares tienen la misma cantidad de preguntas.
-  const maxPilar = Math.round(r.maxTotal / r.pilares.length);
+  // Cada pilar sabe su propio máximo: pueden tener distinta cantidad
+  // de afirmaciones desde que se editan en el panel.
+  const maxDe = (p: { max?: number }) =>
+    p.max ?? Math.round(r.maxTotal / r.pilares.length);
   const titulo = r.assessmentTitle ?? 'Stress Test de Robustez y Crecimiento';
   const corto = r.assessmentShortName ?? 'Stress Test';
 
+  // El cierre viene armado del servidor para esta persona: el tono lo da el
+  // nivel alcanzado y el tema el pilar de foco. Sin agenda configurada se
+  // mantiene el contacto por WhatsApp de siempre.
+  const cierre = r.cierre;
   const ctaText = `Hola, hice el ${corto} y mi resultado fue "${r.global.title}". Quiero conversar los próximos pasos.`;
-  const ctaHref = `${WHATSAPP}?text=${encodeURIComponent(ctaText)}`;
+  const ctaHref = cierre?.agendaUrl ?? `${WHATSAPP}?text=${encodeURIComponent(ctaText)}`;
+  const ctaLabel = cierre?.textoBoton ?? 'Agendar una conversación';
+
+  const textoCierre = [cierre?.porNivel, cierre?.porFoco, cierre?.pasoConcreto]
+    .filter((x) => x && x.trim())
+    .map(
+      (x) =>
+        `<p style="margin:0 0 10px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:22px;color:#374151;">${escapeHtml(x as string)}</p>`,
+    )
+    .join('');
 
   const semaforo = r.pilares
     .map(
@@ -62,11 +77,17 @@ export function renderStressTestResultEmail(
         <td style="padding:0 0 14px 0;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
             <tr>
-              <td style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:${NAVY};padding-bottom:5px;">${escapeHtml(p.name)}</td>
-              <td align="right" style="font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:bold;color:${bandColor(p.score)};padding-bottom:5px;">${p.score}/${maxPilar} &middot; ${escapeHtml(p.bandTitle)}</td>
+              <td style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:${NAVY};padding-bottom:5px;">${escapeHtml(p.name)}${
+                // El pilar más bajo se señala también en el correo, que es
+                // donde muchos leen el informe y nunca abren la web.
+                p.esFoco && r.foco
+                  ? ` <span style="display:inline-block;border:1px solid ${GOLD};border-radius:10px;padding:1px 8px;font-size:11px;font-weight:bold;color:${GOLD};white-space:nowrap;">${escapeHtml(r.foco.etiqueta)}</span>`
+                  : ''
+              }</td>
+              <td align="right" style="font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:bold;color:${bandColor(p)};padding-bottom:5px;">${escapeHtml(p.etiqueta)} &middot; ${escapeHtml(p.bandTitle)}</td>
             </tr>
           </table>
-          ${bar(p.score, maxPilar)}
+          ${bar(p, maxDe(p))}
         </td>
       </tr>`,
     )
@@ -77,10 +98,10 @@ export function renderStressTestResultEmail(
       (p) => `
       <tr>
         <td style="padding:0 0 18px 0;">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#FFFFFF;border-left:3px solid ${bandColor(p.score)};border-radius:4px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#FFFFFF;border-left:3px solid ${bandColor(p)};border-radius:4px;">
             <tr>
               <td style="padding:14px 18px;font-family:Arial,Helvetica,sans-serif;">
-                <p style="margin:0 0 6px 0;font-size:14px;font-weight:bold;color:${NAVY};">${escapeHtml(p.name)} &mdash; <span style="color:${bandColor(p.score)};">${escapeHtml(p.bandTitle)}</span></p>
+                <p style="margin:0 0 6px 0;font-size:14px;font-weight:bold;color:${NAVY};">${escapeHtml(p.name)} &mdash; <span style="color:${bandColor(p)};">${escapeHtml(p.bandTitle)}</span></p>
                 ${
                   p.bandBullets?.length
                     ? `<ul style="margin:6px 0 0 0;padding-left:18px;">${p.bandBullets
@@ -135,7 +156,7 @@ export function renderStressTestResultEmail(
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${GOLD};border-radius:8px;">
               <tr>
                 <td style="padding:22px;font-family:Arial,Helvetica,sans-serif;">
-                  <p style="margin:0 0 4px 0;font-size:34px;font-weight:bold;color:${GOLD};">${r.total}<span style="font-size:16px;color:#9CA3AF;font-weight:normal;"> / ${r.maxTotal}</span></p>
+                  <p style="margin:0 0 4px 0;font-size:34px;font-weight:bold;color:${GOLD};"><span style="font-size:30px;">${escapeHtml(r.etiquetaTotal)}</span></p>
                   <p style="margin:0 0 8px 0;font-size:17px;font-weight:bold;color:${NAVY};">${escapeHtml(r.global.title)}</p>
                   <p style="margin:0 0 10px 0;font-size:13px;font-weight:bold;color:${GOLD};">${escapeHtml(r.global.perfil)}</p>
                   <p style="margin:0;font-size:13px;line-height:20px;color:#4B5563;">${escapeHtml(r.global.text)}</p>
@@ -198,9 +219,26 @@ export function renderStressTestResultEmail(
           </td>
         </tr>
 
+        ${
+          textoCierre
+            ? `<tr><td style="background-color:#FFFFFF;padding:18px 32px 0 32px;">
+                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${GOLD};border-radius:8px;">
+                   <tr><td style="padding:18px 20px;">${textoCierre}</td></tr>
+                 </table>
+               </td></tr>`
+            : ''
+        }
+
         <tr>
           <td align="center" style="background-color:#FFFFFF;padding:24px 32px 32px 32px;">
-            <a href="${ctaHref}" style="display:inline-block;background-color:${GOLD};color:#FFFFFF;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:bold;text-decoration:none;padding:14px 32px;border-radius:24px;">Agendar una conversaci&oacute;n</a>
+            <a href="${ctaHref}" style="display:inline-block;background-color:${GOLD};color:#FFFFFF;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:bold;text-decoration:none;padding:14px 32px;border-radius:24px;">${escapeHtml(ctaLabel)}</a>
+            ${
+              cierre?.enlaceSecundario
+                ? `<p style="margin:14px 0 0 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;">
+                     <a href="${cierre.enlaceSecundario.url}" style="color:${NAVY};">${escapeHtml(cierre.enlaceSecundario.texto)}</a>
+                   </p>`
+                : ''
+            }
             ${
               d.reportUrl
                 ? `<p style="margin:18px 0 0 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;">

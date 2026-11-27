@@ -133,11 +133,26 @@ export function renderComparativo360(d: Comparativo360EmailData): string {
           <tr>
             <td style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:${NAVY};padding-bottom:5px;">${escapeHtml(p.name)}</td>
             <td align="right" style="font-family:Arial,Helvetica,sans-serif;font-size:12px;color:${colorGap};padding-bottom:5px;white-space:nowrap;">
-              ${p.auto} vs ${p.terceros} &nbsp;(${signo}${p.gap})
+              ${escapeHtml(p.etiquetaAuto)} vs ${escapeHtml(p.etiquetaTerceros)} &nbsp;(${escapeHtml(p.etiquetaGap)})
             </td>
           </tr>
         </table>
         ${barraDoble(p.auto, p.terceros, p.maxPilar)}
+        ${
+          // Cuánto coinciden entre sí: un mismo promedio puede venir de
+          // acuerdo o de miradas opuestas, y no significan lo mismo.
+          p.minimo !== p.maximo
+            ? `<p style="margin:4px 0 0 0;font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#9CA3AF;">
+                 ${
+                   p.acuerdo === 'bajo'
+                     ? 'Hay miradas muy distintas'
+                     : p.acuerdo === 'medio'
+                       ? 'Coinciden a medias'
+                       : 'Coinciden entre sí'
+                 } &mdash; puntuaron entre ${p.minimo} y ${p.maximo}
+               </p>`
+            : ''
+        }
       </td></tr>`;
     })
     .join('');
@@ -155,10 +170,64 @@ export function renderComparativo360(d: Comparativo360EmailData): string {
         <p style="margin:0 0 4px 0;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:${color};font-weight:bold;">${escapeHtml(titulo)}</p>
         <p style="margin:0;font-size:13px;line-height:20px;color:#374151;">
           <strong style="color:${NAVY};">${escapeHtml(p.name)}</strong> &mdash;
-          vos ${p.auto}, tu equipo ${p.terceros} sobre ${p.maxPilar}.
+          vos ${escapeHtml(p.etiquetaAuto)}, tu equipo ${escapeHtml(p.etiquetaTerceros)}.
         </p>
       </td></tr>
     </table>`;
+
+  // La comparación abierta por vínculo. Sólo se arma si el cuestionario define
+  // grupos y alguno llegó a su mínimo de respuestas: mostrar el "promedio" de
+  // una sola persona sería mostrar su respuesta.
+  const visibles = (c.grupos ?? []).filter((g) => g.visible);
+  const ocultos = c.gruposOcultos ?? [];
+  const porGrupo =
+    visibles.length === 0
+      ? ''
+      : `<tr><td style="background-color:#FFFFFF;padding:18px 32px 6px 32px;font-family:Arial,Helvetica,sans-serif;">
+          <p style="margin:0 0 4px 0;font-size:16px;font-weight:bold;color:${NAVY};">Según quién te mira</p>
+          <p style="margin:0 0 16px 0;font-size:13px;line-height:20px;color:#6B7280;">
+            La misma comparación, abierta por grupo.
+          </p>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            ${visibles
+              .map(
+                (g) => `<tr><td style="padding:0 0 14px 0;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${OFFWHITE};border-radius:6px;">
+                    <tr><td style="padding:14px 18px;font-family:Arial,Helvetica,sans-serif;">
+                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                        <tr>
+                          <td style="font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:bold;color:${NAVY};">${escapeHtml(g.label)}</td>
+                          <td align="right" style="font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#6B7280;white-space:nowrap;">
+                            ${escapeHtml(g.etiquetaTotal)} &nbsp;(${escapeHtml(g.etiquetaGapTotal)})
+                          </td>
+                        </tr>
+                      </table>
+                      <p style="margin:6px 0 0 0;font-size:12px;line-height:19px;color:#6B7280;">
+                        ${g.respondieron} de ${g.invitados} ${g.invitados === 1 ? 'respondió' : 'respondieron'}.
+                        ${
+                          g.gapTotal > 2
+                            ? 'Te ven por debajo de como te ves vos.'
+                            : g.gapTotal < -2
+                              ? 'Te ven por encima de tu propia mirada.'
+                              : 'Coinciden bastante con tu mirada.'
+                        }
+                      </p>
+                    </td></tr>
+                  </table>
+                </td></tr>`,
+              )
+              .join('')}
+          </table>
+          ${
+            ocultos.length > 0
+              ? `<p style="margin:0 0 6px 0;font-size:12px;line-height:19px;color:#9CA3AF;">
+                  ${escapeHtml(ocultos.join(' y '))} no ${ocultos.length === 1 ? 'aparece' : 'aparecen'} por separado:
+                  respondieron menos personas de las necesarias y mostrar ese promedio sería mostrar
+                  quién dijo qué. Sus respuestas igual cuentan en el total de arriba.
+                </p>`
+              : ''
+          }
+        </td></tr>`;
 
   return marco(
     `<tr><td style="background-color:#FFFFFF;padding:30px 32px 6px 32px;font-family:Arial,Helvetica,sans-serif;">
@@ -177,12 +246,12 @@ export function renderComparativo360(d: Comparativo360EmailData): string {
             <tr>
               <td style="font-family:Arial,Helvetica,sans-serif;">
                 <p style="margin:0;font-size:11px;color:#9CA3AF;text-transform:uppercase;letter-spacing:1px;">Tu mirada</p>
-                <p style="margin:2px 0 0 0;font-size:26px;font-weight:bold;color:${NAVY};">${c.auto.total}</p>
+                <p style="margin:2px 0 0 0;font-size:24px;font-weight:bold;color:${NAVY};">${escapeHtml(c.etiquetaAuto)}</p>
               </td>
               <td align="center" style="font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#9CA3AF;">de ${c.maxTotal}</td>
               <td align="right" style="font-family:Arial,Helvetica,sans-serif;">
                 <p style="margin:0;font-size:11px;color:#9CA3AF;text-transform:uppercase;letter-spacing:1px;">Tu equipo</p>
-                <p style="margin:2px 0 0 0;font-size:26px;font-weight:bold;color:${GOLD};">${c.totalTerceros}</p>
+                <p style="margin:2px 0 0 0;font-size:24px;font-weight:bold;color:${GOLD};">${escapeHtml(c.etiquetaTerceros)}</p>
               </td>
             </tr>
           </table>
@@ -204,6 +273,8 @@ export function renderComparativo360(d: Comparativo360EmailData): string {
           </td></tr>`
         : ''
     }
+
+    ${porGrupo}
 
     ${boton(d.reportUrl, 'Ver mi informe completo')}`,
     'Tu informe comparativo',

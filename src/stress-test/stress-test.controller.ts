@@ -5,6 +5,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { StressTestService } from './stress-test.service';
@@ -40,10 +41,16 @@ export class StressTestController {
     }));
   }
 
-  /** Contenido del formulario del cuestionario por defecto. */
+  /**
+   * Contenido del formulario del cuestionario por defecto.
+   *
+   * `?seguimiento=1` pide la segunda vuelta: mismo cuestionario, más las
+   * preguntas retrospectivas. Si ese cuestionario no la tiene activa, se
+   * devuelve la primera vuelta como siempre.
+   */
   @Get('content')
-  content() {
-    return this.service.getContent();
+  content(@Query('seguimiento') seguimiento?: string) {
+    return this.service.getContent(undefined, seguimiento === '1');
   }
 
   /**
@@ -70,8 +77,11 @@ export class StressTestController {
   // ── Rutas por cuestionario ──
 
   @Get(':key/content')
-  contentByKey(@Param('key') key: string) {
-    return this.service.getContent(key);
+  contentByKey(
+    @Param('key') key: string,
+    @Query('seguimiento') seguimiento?: string,
+  ) {
+    return this.service.getContent(key, seguimiento === '1');
   }
 
   @Throttle({ default: { limit: 5, ttl: 60000 } })

@@ -87,6 +87,75 @@ export interface OrgField {
   options?: string[];
 }
 
+/**
+ * Una pregunta de texto libre.
+ *
+ * No puntúa ni se compara con nada: es lo que después le sirve a quien
+ * acompaña el proceso, y lo que más dice sobre el caso concreto.
+ */
+export interface PreguntaAbierta {
+  key: string;
+  texto: string;
+  /** Aclaración debajo del campo. */
+  ayuda?: string;
+  obligatoria?: boolean;
+}
+
+/** La invitación a sumar la mirada de otros, al pie del informe. */
+export interface Invitacion360Textos {
+  titulo?: string;
+  texto?: string;
+}
+
+/**
+ * El cierre del informe: la invitación a conversar.
+ *
+ * El texto se arma con tres partes, para que se sienta dirigido a esa persona
+ * y no a cualquiera: el **tono** lo da el nivel global alcanzado, el **tema**
+ * lo da el pilar de foco, y después viene un paso concreto y de bajo
+ * compromiso. Recién ahí el botón.
+ *
+ * Sin `agendaUrl` no se muestra nada: un bloque de cierre sin a dónde ir sería
+ * peor que no tenerlo.
+ */
+export interface CierreInforme {
+  /** Enlace de la agenda (Calendly, Google Calendar, el que usen). */
+  agendaUrl?: string;
+  textoBoton?: string;
+  /** Frase según el nivel global: el tono. */
+  porNivel?: { level: GlobalLevel; texto: string }[];
+  /** Frase según el pilar de foco: el tema. */
+  porFoco?: { pilarKey: string; texto: string }[];
+  /** El paso concreto que se propone. */
+  pasoConcreto?: string;
+  /** Segundo enlace, para llevar la conversación a la organización. */
+  enlaceSecundario?: { texto: string; url: string };
+}
+
+/**
+ * La segunda vuelta del cuestionario, después del acompañamiento.
+ *
+ * Quien ya trabajó sobre su resultado suele volverse más exigente consigo
+ * mismo, así que su puntaje puede no subir aunque haya mejorado. Las preguntas
+ * retrospectivas preguntan el cambio directamente, y son la protección contra
+ * ese sesgo: si los puntajes no suben pero acá dice "mejor", igual se ve el
+ * avance.
+ */
+export interface Seguimiento {
+  activo?: boolean;
+  /** Texto que explica que es una segunda medición. */
+  intro?: string;
+  /**
+   * La pregunta que se hace por cada pilar. `{pilar}` se reemplaza por su
+   * nombre: "Comparado con hace 3 meses, en {pilar} el equipo está…".
+   */
+  preguntaPorPilar?: string;
+  /** La escala de la retrospectiva: de "mucho peor" a "mucho mejor". */
+  escala?: ScalePoint[];
+  /** Reemplazan a las preguntas abiertas de la primera vuelta. */
+  preguntasAbiertas?: PreguntaAbierta[];
+}
+
 export interface Assessment {
   /** Identificador en URL y en base de datos. */
   key: string;
@@ -107,6 +176,54 @@ export interface Assessment {
   cruces?: Cruce[];
   /** Texto del mensaje de WhatsApp y del asunto de los correos. */
   shortName: string;
+
+  /**
+   * Cómo se escriben los puntajes en el informe.
+   *
+   * `suma` (por defecto) muestra "22 / 25"; `promedio` muestra "4,4 / 5,0".
+   * Internamente siempre se suma: esto sólo cambia la presentación, así que
+   * no afecta a las bandas ni a lo ya guardado.
+   *
+   * Es por cuestionario a propósito: un informe emitido se recalcula al abrir
+   * su enlace, y cambiarlo para todos haría que los ya enviados se vieran
+   * distinto de como se mandaron.
+   */
+  escalaPresentacion?: 'suma' | 'promedio';
+
+  // ── El pilar que se propone trabajar ──
+  /**
+   * Orden de prioridad de los pilares para desempatar el pilar de foco.
+   *
+   * Cuando dos pilares empatan en el puntaje más bajo, gana el que aparezca
+   * primero acá. La idea es que decida el criterio del acompañamiento
+   * posterior y no el orden en que estén escritos los pilares. Los que no
+   * figuren quedan después, en el orden del cuestionario.
+   */
+  prioridadFoco?: string[];
+  /** Cómo se llama ese pilar en el informe. Por defecto, "Pilar de foco". */
+  etiquetaFoco?: string;
+
+  // ── Preguntas de texto libre ──
+  /**
+   * Preguntas abiertas al final del cuestionario. No puntúan: se guardan tal
+   * cual y aparecen en la ficha de la persona y en los Excel.
+   */
+  preguntasAbiertas?: PreguntaAbierta[];
+
+  // ── El cierre del informe ──
+  /** Textos de la invitación al 360°, al pie del informe. */
+  invitacion360?: Invitacion360Textos;
+  /** La invitación a conversar con la que termina el informe. */
+  cierre?: CierreInforme;
+
+  // ── Segunda medición ──
+  /** Preguntas retrospectivas y abiertas para la vuelta posterior. */
+  seguimiento?: Seguimiento;
+  /**
+   * Cómo se llama cuando a la persona le fue bien en todos los pilares.
+   * Por defecto, "Pilar a afinar": ahí no corresponde hablar de carencia.
+   */
+  etiquetaFocoAlto?: string;
 
   // ── Presentación pública ──
   /**
@@ -146,6 +263,44 @@ export interface Assessment {
   dias360?: number;
   /** Cuántas personas se pueden invitar. */
   maxEvaluadores?: number;
+  /**
+   * Vínculos con la persona evaluada, para comparar la mirada de cada grupo
+   * por separado (por ejemplo su jefatura contra su equipo).
+   *
+   * Sin vínculos definidos el 360° funciona como antes: una sola invitación
+   * sin agrupar y un promedio único.
+   */
+  vinculos360?: Vinculo360[];
+  /**
+   * A dónde se manda el informe comparativo cuando se cierra la ronda.
+   *
+   * Vacío significa "a la persona evaluada", que es lo habitual. Se completa
+   * cuando quien organiza la evaluación —recursos humanos, la jefatura— quiere
+   * recibir los informes.
+   */
+  destinatario360?: string;
+  /** Si es true, el evaluado recibe el informe aunque haya otro destinatario. */
+  copiaAlEvaluado360?: boolean;
+}
+
+/**
+ * Un grupo de evaluadores según su relación con la persona evaluada.
+ *
+ * `minimo` es lo que protege el anonimato: con una sola respuesta, el
+ * "promedio" del grupo **es** esa respuesta y quien la dio queda expuesto. Los
+ * grupos que no llegan a su mínimo no se muestran aparte; sus respuestas
+ * siguen contando en el promedio general.
+ */
+export interface Vinculo360 {
+  key: string;
+  /** Cómo se nombra el grupo en el formulario y en el informe. */
+  label: string;
+  /** Aclaración bajo el título, en el formulario de invitación. */
+  ayuda?: string;
+  /** Cuántas personas se pueden invitar en este grupo. */
+  max: number;
+  /** Respuestas necesarias para mostrar el grupo por separado. Mínimo 2. */
+  minimo: number;
 }
 
 /** ¿Está el cuestionario listo para usarse en 360°? */
@@ -155,11 +310,17 @@ export function listoPara360(a: Assessment): { ok: boolean; motivo?: string } {
   }
   const sinTexto = allQuestions(a).filter((q) => !q.textoTercera?.trim());
   if (sinTexto.length > 0) {
+    const ids = sinTexto.slice(0, 3).map((q) => q.id).join(', ');
+    // El mensaje lo lee quien edita el cuestionario: conviene que esté bien
+    // escrito en singular y en plural, y que diga cuáles son.
+    const cuales = sinTexto.length > 3 ? `${ids}…` : ids;
     return {
       ok: false,
       motivo:
-        `Faltan las versiones en tercera persona de ${sinTexto.length} ` +
-        `afirmaciones (${sinTexto.slice(0, 3).map((q) => q.id).join(', ')}…).`,
+        sinTexto.length === 1
+          ? `Falta la versión en tercera persona de la afirmación ${cuales}.`
+          : `Faltan las versiones en tercera persona de ${sinTexto.length} ` +
+            `afirmaciones (${cuales}).`,
     };
   }
   return { ok: true };

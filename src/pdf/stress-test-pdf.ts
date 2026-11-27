@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit';
 import type { StressResult } from '../stress-test/scoring';
+import { colorNivel } from '../stress-test/colores';
 
 export interface StressTestPdfData {
   nombreEmprendimiento: string;
@@ -39,11 +40,9 @@ function pageIndex(doc: PDFKit.PDFDocument): number {
 }
 
 /** Mismos cortes de semáforo que el mail y la pantalla. */
-function bandColor(score: number): string {
-  if (score >= 21) return '#10B981';
-  if (score >= 16) return '#84CC16';
-  if (score >= 11) return '#F59E0B';
-  return '#F43F5E';
+/** Color del semáforo de un pilar. La paleta vive en `stress-test/colores`. */
+function bandColor(p: { nivel: number }): string {
+  return colorNivel(p.nivel);
 }
 
 /**
@@ -76,7 +75,10 @@ export function buildStressTestPdf(d: StressTestPdfData): Promise<Buffer> {
     const r = d.result;
     const width = doc.page.width - PAGE_MARGIN * 2;
     // Todos los pilares tienen la misma cantidad de preguntas.
-    const maxPilar = Math.round(r.maxTotal / r.pilares.length);
+    // Cada pilar sabe su propio máximo: pueden tener distinta cantidad de
+    // afirmaciones desde que se editan en el panel.
+    const maxDe = (p: { max?: number }) =>
+      p.max ?? Math.round(r.maxTotal / r.pilares.length);
 
     // ── Encabezado ──
     doc.rect(0, 0, doc.page.width, 96).fill(NAVY);
@@ -142,11 +144,9 @@ export function buildStressTestPdf(d: StressTestPdfData): Promise<Buffer> {
       .fillColor(GOLD)
       .font('Helvetica-Bold')
       .fontSize(30)
-      .text(`${r.total}`, PAGE_MARGIN + 18, boxY + 16, { continued: true })
-      .fillColor(GREY)
-      .font('Helvetica')
-      .fontSize(13)
-      .text(` / ${r.maxTotal}`);
+      // `etiquetaTotal` ya viene escrita como corresponda al cuestionario:
+      // "105 / 125" o "4,2 / 5,0".
+      .text(r.etiquetaTotal, PAGE_MARGIN + 18, boxY + 16);
     doc
       .fillColor(NAVY)
       .font('Helvetica-Bold')
@@ -201,7 +201,7 @@ export function buildStressTestPdf(d: StressTestPdfData): Promise<Buffer> {
       doc.font('Helvetica').fontSize(9.5);
       const izq = doc.heightOfString(p.name, { width: colIzq });
       doc.font('Helvetica-Bold').fontSize(9);
-      const der = doc.heightOfString(`${p.score}/${maxPilar} · ${p.bandTitle}`, {
+      const der = doc.heightOfString(`${p.etiqueta} · ${p.bandTitle}`, {
         width: colDer,
         align: 'right',
       });
@@ -226,10 +226,14 @@ export function buildStressTestPdf(d: StressTestPdfData): Promise<Buffer> {
     doc.y = radarTop + 232;
 
     for (const p of r.pilares) {
-      const etiqueta = `${p.score}/${maxPilar} · ${p.bandTitle}`;
+      const etiqueta = `${p.etiqueta} · ${p.bandTitle}`;
+      // El pilar más bajo se marca en el propio nombre: en el PDF no hay
+      // lugar para una insignia aparte sin desarmar la grilla.
+      const nombre =
+        p.esFoco && r.foco ? `${p.name}  ·  ${r.foco.etiqueta}` : p.name;
 
       doc.font('Helvetica').fontSize(9.5);
-      const hIzq = doc.heightOfString(p.name, { width: colIzq });
+      const hIzq = doc.heightOfString(nombre, { width: colIzq });
       doc.font('Helvetica-Bold').fontSize(9);
       const hDer = doc.heightOfString(etiqueta, { width: colDer, align: 'right' });
 
@@ -240,9 +244,9 @@ export function buildStressTestPdf(d: StressTestPdfData): Promise<Buffer> {
         .fillColor(NAVY)
         .font('Helvetica')
         .fontSize(9.5)
-        .text(p.name, PAGE_MARGIN, y, { width: colIzq });
+        .text(nombre, PAGE_MARGIN, y, { width: colIzq });
       doc
-        .fillColor(bandColor(p.score))
+        .fillColor(bandColor(p))
         .font('Helvetica-Bold')
         .fontSize(9)
         .text(etiqueta, PAGE_MARGIN + colIzq + 10, y, {
@@ -253,8 +257,8 @@ export function buildStressTestPdf(d: StressTestPdfData): Promise<Buffer> {
       const barY = y + Math.max(hIzq, hDer) + 4;
       doc.roundedRect(PAGE_MARGIN, barY, width, 7, 3.5).fill(LINE);
       doc
-        .roundedRect(PAGE_MARGIN, barY, (width * p.score) / maxPilar, 7, 3.5)
-        .fill(bandColor(p.score));
+        .roundedRect(PAGE_MARGIN, barY, (width * p.score) / maxDe(p), 7, 3.5)
+        .fill(bandColor(p));
       doc.y = barY + 18;
     }
 
@@ -280,7 +284,7 @@ export function buildStressTestPdf(d: StressTestPdfData): Promise<Buffer> {
         .font('Helvetica-Bold')
         .fontSize(10)
         .text(`${p.name} — `, PAGE_MARGIN + 12, startY, { continued: true })
-        .fillColor(bandColor(p.score))
+        .fillColor(bandColor(p))
         .text(p.bandTitle);
 
       doc.fillColor(TEXT).font('Helvetica').fontSize(9);
@@ -306,7 +310,7 @@ export function buildStressTestPdf(d: StressTestPdfData): Promise<Buffer> {
       // bloque entró entero en una página: si hubo salto, las coordenadas de
       // arriba ya no corresponden a esta hoja.
       if (pageIndex(doc) === startPage) {
-        doc.rect(PAGE_MARGIN, startY, 3, doc.y - startY).fill(bandColor(p.score));
+        doc.rect(PAGE_MARGIN, startY, 3, doc.y - startY).fill(bandColor(p));
       }
       doc.y += 16;
     }

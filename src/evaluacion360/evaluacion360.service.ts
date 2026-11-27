@@ -56,7 +56,7 @@ export class Evaluacion360Service {
    */
   async invitar(
     submissionId: string,
-    invitados: { nombre: string; email: string }[],
+    invitados: { nombre: string; email: string; vinculo?: string }[],
   ) {
     const submission = await this.submissions.findOne({
       where: { id: submissionId },
@@ -72,18 +72,44 @@ export class Evaluacion360Service {
       );
     }
 
-    const assessment = await this.assessments.obtener(submission.assessmentKey);
+    const assessment = await this.assessments.obtenerParaLectura(submission.assessmentKey);
     const listo = listoPara360(assessment);
     if (!listo.ok) {
       throw new BadRequestException(listo.motivo);
     }
 
-    const max = assessment.maxEvaluadores ?? MAX_EVALUADORES;
     if (invitados.length === 0) {
       throw new BadRequestException('Indicá al menos una persona.');
     }
-    if (invitados.length > max) {
-      throw new BadRequestException(`Podés invitar hasta ${max} personas.`);
+
+    // Con vínculos definidos el tope es por grupo y el total sale de sumarlos;
+    // sin vínculos sigue siendo un único tope para toda la invitación.
+    const vinculos = assessment.vinculos360 ?? [];
+    if (vinculos.length > 0) {
+      const porKey = new Map(vinculos.map((v) => [v.key, v]));
+      const cuenta = new Map<string, number>();
+      for (const i of invitados) {
+        const v = i.vinculo && porKey.get(i.vinculo);
+        if (!v) {
+          throw new BadRequestException(
+            'Indicá de qué grupo es cada persona que invitás.',
+          );
+        }
+        cuenta.set(v.key, (cuenta.get(v.key) ?? 0) + 1);
+      }
+      for (const [key, n] of cuenta) {
+        const v = porKey.get(key)!;
+        if (n > v.max) {
+          throw new BadRequestException(
+            `En "${v.label}" podés invitar hasta ${v.max} ${v.max === 1 ? 'persona' : 'personas'}.`,
+          );
+        }
+      }
+    } else {
+      const max = assessment.maxEvaluadores ?? MAX_EVALUADORES;
+      if (invitados.length > max) {
+        throw new BadRequestException(`Podés invitar hasta ${max} personas.`);
+      }
     }
 
     const emails = invitados.map((i) => i.email.trim().toLowerCase());
@@ -110,6 +136,7 @@ export class Evaluacion360Service {
           this.evaluadores.create({
             nombre: i.nombre.trim(),
             email: i.email.trim(),
+            vinculo: i.vinculo ?? null,
             // 32 bytes al azar: el enlace es la credencial, no puede ser
             // adivinable ni derivarse de la ronda o del email.
             token: randomBytes(32).toString('base64url'),
@@ -142,6 +169,7 @@ export class Evaluacion360Service {
       invitados: (completa?.evaluadores ?? []).map((e) => ({
         nombre: e.nombre,
         email: e.email,
+        vinculo: e.vinculo,
         estado: e.estado,
       })),
     };
@@ -155,7 +183,7 @@ export class Evaluacion360Service {
     });
     if (!ev) throw new NotFoundException('Este enlace no es válido.');
 
-    const assessment = await this.assessments.obtener(ev.ronda.assessmentKey);
+    const assessment = await this.assessments.obtenerParaLectura(ev.ronda.assessmentKey);
 
     return {
       estado: ev.estado,
@@ -193,7 +221,7 @@ export class Evaluacion360Service {
       );
     }
 
-    const assessment = await this.assessments.obtener(ev.ronda.assessmentKey);
+    const assessment = await this.assessments.obtenerParaLectura(ev.ronda.assessmentKey);
     const esperados = allQuestions(assessment).map((q) => q.id);
     const answers: Record<string, number> = {};
     for (const r of respuestas) answers[String(r.questionId)] = r.value;
@@ -234,24 +262,52 @@ export class Evaluacion360Service {
     if (!submission) {
       throw new NotFoundException('No encontramos esa autoevaluación.');
     }
-    const assessment = await this.assessments.obtener(submission.assessmentKey);
+    const assessment = await this.assessments.obtenerParaLectura(submission.assessmentKey);
     const disponible = listoPara360(assessment).ok;
 
     const ronda = await this.rondas.findOne({
       where: { submissionId },
       relations: ['evaluadores'],
     });
-    if (!ronda) return { existe: false as const, disponible };
+    // Lo que el formulario de invitación necesita para armarse solo.
+    // Los textos de la invitación salen del cuestionario: no es lo mismo
+    // invitar a quien te conduce que a quien evaluaste.
+    const textos = {
+      titulo: assessment.invitacion360?.titulo?.trim() || 'Sumá la mirada de tu equipo',
+      texto:
+        assessment.invitacion360?.texto?.trim() ||
+        'Lo que acabás de ver es tu propia percepción. Invitá a personas que trabajen ' +
+          'con vos a responder las mismas preguntas sobre tu gestión, y te enviamos un ' +
+          'informe que compara ambas miradas. Sus respuestas son anónimas: vas a ver el ' +
+          'promedio, no quién dijo qué.',
+    };
+
+    const vinculos = (assessment.vinculos360 ?? []).map((v) => ({
+      key: v.key,
+      label: v.label,
+      ayuda: v.ayuda,
+      max: v.max,
+      minimo: Math.max(2, v.minimo ?? 2),
+    }));
+    const maxEvaluadores = assessment.maxEvaluadores ?? MAX_EVALUADORES;
+
+    if (!ronda) {
+      return { existe: false as const, disponible, vinculos, maxEvaluadores, textos };
+    }
 
     return {
       existe: true as const,
       disponible,
+      vinculos,
+      maxEvaluadores,
+      textos,
       estado: ronda.estado,
       venceEl: ronda.venceEl,
       informeEnviadoEl: ronda.informeEnviadoEl,
       evaluadores: ronda.evaluadores.map((e) => ({
         nombre: e.nombre,
         email: e.email,
+        vinculo: e.vinculo,
         estado: e.estado,
         respondioEl: e.respondioEl,
       })),
@@ -271,16 +327,30 @@ export class Evaluacion360Service {
       throw new BadRequestException('Todavía no respondió ninguna de las personas invitadas.');
     }
 
-    const assessment = await this.assessments.obtener(ronda.assessmentKey);
+    const assessment = await this.assessments.obtenerParaLectura(ronda.assessmentKey);
     const answersAuto: Record<number, number> = {};
     for (const [k, v] of Object.entries(ronda.submission.answers)) {
       answersAuto[Number(k)] = v;
     }
-    const terceros = respondidos.map((e) => {
+    const normalizar = (r: Record<string, number> | null) => {
       const a: Record<number, number> = {};
-      for (const [k, v] of Object.entries(e.answers ?? {})) a[Number(k)] = v;
+      for (const [k, v] of Object.entries(r ?? {})) a[Number(k)] = v;
       return a;
-    });
+    };
+    const terceros = respondidos.map((e) => normalizar(e.answers));
+
+    // Para abrir la comparación por grupo hacen falta dos cosas: quién
+    // respondió y de qué vínculo, y cuántos se invitaron en cada uno (los que
+    // no respondieron también se informan).
+    const porVinculo = respondidos.map((e) => ({
+      vinculo: e.vinculo,
+      answers: normalizar(e.answers),
+    }));
+    const invitadosPorVinculo: Record<string, number> = {};
+    for (const e of ronda.evaluadores) {
+      if (!e.vinculo) continue;
+      invitadosPorVinculo[e.vinculo] = (invitadosPorVinculo[e.vinculo] ?? 0) + 1;
+    }
 
     return {
       venceEl: ronda.venceEl,
@@ -291,6 +361,8 @@ export class Evaluacion360Service {
         answersAuto,
         ronda.submission.norte,
         terceros,
+        porVinculo,
+        invitadosPorVinculo,
       ),
     };
   }
@@ -319,14 +391,31 @@ export class Evaluacion360Service {
     }
 
     const datos = await this.comparativo(ronda.submissionId);
-    const enviado = await this.email.sendComparativo360({
-      to: ronda.submission.email,
-      nombreContacto: ronda.submission.nombreContacto,
-      comparativo: datos.comparativo,
-      reportUrl: `${this.publicUrl}/autoevaluacion/resultado/${ronda.submissionId}`,
-    });
+    const assessment = await this.assessments.obtenerParaLectura(ronda.assessmentKey);
 
-    ronda.informeEnviadoEl = enviado ? new Date() : null;
+    // El informe va a quien el cuestionario indique; sin destinatario
+    // configurado, a la propia persona evaluada. Cuando hay un tercero, el
+    // evaluado recibe copia sólo si así se pidió: puede ser una evaluación
+    // que organiza la empresa y cuyo resultado se conversa en otro momento.
+    const configurado = assessment.destinatario360?.trim();
+    const propio = ronda.submission.email;
+    const destinos = configurado
+      ? [configurado, ...(assessment.copiaAlEvaluado360 ? [propio] : [])]
+      : [propio];
+
+    const reportUrl = `${this.publicUrl}/autoevaluacion/resultado/${ronda.submissionId}`;
+    const enviados = await Promise.all(
+      destinos.map((to) =>
+        this.email.sendComparativo360({
+          to,
+          nombreContacto: ronda.submission.nombreContacto,
+          comparativo: datos.comparativo,
+          reportUrl,
+        }),
+      ),
+    );
+
+    ronda.informeEnviadoEl = enviados.some(Boolean) ? new Date() : null;
     await this.rondas.save(ronda);
     return true;
   }
@@ -356,7 +445,7 @@ export class Evaluacion360Service {
       const referencia = ev.ultimoRecordatorio ?? ev.createdAt;
       if (referencia > limite) continue;
 
-      const assessment = await this.assessments.obtener(ev.ronda.assessmentKey);
+      const assessment = await this.assessments.obtenerParaLectura(ev.ronda.assessmentKey);
       const ok = await this.email.sendRecordatorio360({
         to: ev.email,
         nombreEvaluador: ev.nombre,

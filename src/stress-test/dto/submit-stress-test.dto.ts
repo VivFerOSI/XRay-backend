@@ -8,6 +8,7 @@ import {
   IsIn,
   IsInt,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   Max,
@@ -37,27 +38,44 @@ export class SubmitStressTestDto {
   @MaxLength(40)
   assessmentKey?: string;
 
-  // ── Datos del emprendimiento ──
+  // ── Datos previos ──
   /**
    * Los datos de organización se validan en el servicio contra los
    * `orgFields` del cuestionario: cuál es obligatorio depende de cada uno
    * (en el de líderes, el nombre de la organización es opcional).
+   *
+   * Todos son opcionales acá **a propósito**: los campos previos se editan
+   * desde el panel, así que un cuestionario puede no preguntar ninguno de los
+   * cuatro. Que falten o sobren lo decide el cuestionario, no el DTO.
    */
+  @IsOptional()
   @IsString()
   @MaxLength(120)
-  nombreEmprendimiento: string;
+  nombreEmprendimiento?: string;
 
+  @IsOptional()
   @IsString()
   @MaxLength(120)
-  sector: string;
+  sector?: string;
 
+  @IsOptional()
   @IsString()
   @MaxLength(60)
-  antiguedad: string;
+  antiguedad?: string;
 
+  @IsOptional()
   @IsString()
   @MaxLength(60)
-  tamanoEquipo: string;
+  tamanoEquipo?: string;
+
+  /**
+   * Campos previos agregados desde el panel, que no tienen columna propia:
+   * `{ "rangoEtario": "+40" }`. Las claves desconocidas para el cuestionario
+   * se descartan en el servicio.
+   */
+  @IsOptional()
+  @IsObject()
+  datosExtra?: Record<string, string>;
 
   // ── Contacto (lead) ──
   @IsString()
@@ -88,4 +106,26 @@ export class SubmitStressTestDto {
   @ValidateNested({ each: true })
   @Type(() => StressAnswerInput)
   answers: StressAnswerInput[];
+
+  /**
+   * Lo escrito en las preguntas de texto libre, por `key` de pregunta.
+   * Cuáles corresponden y cuáles son obligatorias lo valida el servicio,
+   * que es el que conoce el cuestionario.
+   */
+  @IsOptional()
+  @IsObject()
+  respuestasAbiertas?: Record<string, string>;
+
+  /**
+   * En la segunda vuelta, cuánto cambió cada pilar: { "resiliencia": 4 }.
+   * De 1 (mucho peor) a 5 (mucho mejor).
+   */
+  @IsOptional()
+  @IsObject()
+  retrospectivas?: Record<string, number>;
+
+  /** Si este envío es una segunda medición. */
+  @IsOptional()
+  @IsBoolean()
+  esSeguimiento?: boolean;
 }

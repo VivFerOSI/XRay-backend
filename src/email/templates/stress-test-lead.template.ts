@@ -1,5 +1,6 @@
 import type { StressResult } from '../../stress-test/scoring';
 import { escapeHtml } from '../escape-html';
+import { colorNivel } from '../../stress-test/colores';
 
 export interface StressTestLeadEmailData {
   submissionId: string;
@@ -20,11 +21,9 @@ const NAVY = '#0F1E3C';
 const GOLD = '#C8922A';
 const OFFWHITE = '#F7F5F0';
 
-function bandColor(score: number): string {
-  if (score >= 21) return '#10B981';
-  if (score >= 16) return '#84CC16';
-  if (score >= 11) return '#F59E0B';
-  return '#F43F5E';
+/** Color del semáforo de un pilar. La paleta vive en `stress-test/colores`. */
+function bandColor(p: { nivel: number }): string {
+  return colorNivel(p.nivel);
 }
 
 function row(label: string, value: string): string {
@@ -47,7 +46,10 @@ function formatFecha(date: Date): string {
 /** Aviso interno a X-Ray por cada Stress Test completado (nuevo lead). */
 export function renderStressTestLeadEmail(d: StressTestLeadEmailData): string {
   const r = d.result;
-  const maxPilar = Math.round(r.maxTotal / r.pilares.length);
+  // Cada pilar sabe su propio máximo: pueden tener distinta cantidad
+  // de afirmaciones desde que se editan en el panel.
+  const maxDe = (p: { max?: number }) =>
+    p.max ?? Math.round(r.maxTotal / r.pilares.length);
 
   // El pilar con menor puntaje: es el gancho para la conversación comercial.
   const masFlojo = r.pilares.reduce((min, p) => (p.score < min.score ? p : min));
@@ -57,7 +59,7 @@ export function renderStressTestLeadEmail(d: StressTestLeadEmailData): string {
       (p) => `
       <tr>
         <td style="padding:6px 0;border-bottom:1px solid #E5E7EB;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:${NAVY};">${escapeHtml(p.name)}</td>
-        <td align="right" style="padding:6px 0;border-bottom:1px solid #E5E7EB;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:bold;color:${bandColor(p.score)};">${p.score}/${maxPilar}</td>
+        <td align="right" style="padding:6px 0;border-bottom:1px solid #E5E7EB;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:bold;color:${bandColor(p)};">${escapeHtml(p.etiqueta)}</td>
         <td align="right" style="padding:6px 0 6px 12px;border-bottom:1px solid #E5E7EB;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#6B7280;">${escapeHtml(p.bandTitle)}</td>
       </tr>`,
     )
@@ -92,7 +94,7 @@ export function renderStressTestLeadEmail(d: StressTestLeadEmailData): string {
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${OFFWHITE};border-radius:6px;">
               <tr>
                 <td style="padding:16px 20px;font-family:Arial,Helvetica,sans-serif;">
-                  <p style="margin:0 0 4px 0;font-size:26px;font-weight:bold;color:${GOLD};">${r.total}<span style="font-size:14px;color:#9CA3AF;font-weight:normal;"> / ${r.maxTotal}</span></p>
+                  <p style="margin:0 0 4px 0;font-size:26px;font-weight:bold;color:${GOLD};"><span style="font-size:22px;">${escapeHtml(r.etiquetaTotal)}</span></p>
                   <p style="margin:0 0 4px 0;font-size:15px;font-weight:bold;color:${NAVY};">${escapeHtml(r.global.title)}</p>
                   <p style="margin:0;font-size:12px;font-weight:bold;color:${GOLD};">${escapeHtml(r.global.perfil)}</p>
                 </td>
@@ -127,7 +129,7 @@ export function renderStressTestLeadEmail(d: StressTestLeadEmailData): string {
           <td style="padding:16px 28px 4px 28px;font-family:Arial,Helvetica,sans-serif;">
             <p style="margin:0 0 10px 0;font-size:13px;font-weight:bold;color:${NAVY};text-transform:uppercase;letter-spacing:1px;">Puntajes por pilar</p>
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${pilares}</table>
-            <p style="margin:12px 0 0 0;font-size:13px;line-height:20px;color:#374151;">Punto m&aacute;s d&eacute;bil: <strong style="color:${bandColor(masFlojo.score)};">${escapeHtml(masFlojo.name)}</strong> (${masFlojo.score}/${maxPilar} &middot; ${escapeHtml(masFlojo.bandTitle)}).</p>
+            <p style="margin:12px 0 0 0;font-size:13px;line-height:20px;color:#374151;">Punto m&aacute;s d&eacute;bil: <strong style="color:${bandColor(masFlojo)};">${escapeHtml(masFlojo.name)}</strong> (${escapeHtml(masFlojo.etiqueta)} &middot; ${escapeHtml(masFlojo.bandTitle)}).</p>
           </td>
         </tr>
 
